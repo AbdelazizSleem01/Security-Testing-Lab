@@ -203,8 +203,24 @@ app.post("/api/upload", (req, res) => {
 
 // 18. User-controlled log content / log injection.
 app.get("/api/log", (req, res) => {
-  console.log(req.query.message);
-  res.json({ logged: req.query.message });
+  const rawMessage = req.query.message;
+
+  // Fail closed: accept only a single, non-empty, bounded string value
+  // (rejects arrays/objects produced by repeated or nested query parameters).
+  if (typeof rawMessage !== "string" || rawMessage.length === 0 || rawMessage.length > 500) {
+    return res.status(400).json({ error: "Invalid message" });
+  }
+
+  // Reject CR/LF, ANSI escape and other control characters, Unicode line/paragraph
+  // separators and bidirectional override characters instead of silently stripping them.
+  if (/[\u0000-\u001F\u007F-\u009F\u2028\u2029\u202A-\u202E\u2066-\u2069]/.test(rawMessage)) {
+    return res.status(400).json({ error: "Message contains forbidden characters" });
+  }
+
+  // Defense in depth: log a JSON-encoded, clearly prefixed value so it can never
+  // be interpreted as a separate, forged log entry.
+  console.log("[user-log] %s", JSON.stringify(rawMessage));
+  res.json({ logged: rawMessage });
 });
 
 // 19. Verbose debug endpoint exposing configuration and fake secrets.
